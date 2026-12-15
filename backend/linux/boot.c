@@ -4,6 +4,8 @@
 #include "core/start.h"
 #include "linux_memory.h"
 
+void *physical_memory; // global!
+
 static void pretty_print_hardware(const HardwareDescriptor_t *hardware_table)
 {
     if(hardware_table == NULL)
@@ -59,7 +61,7 @@ static void pretty_print_hardware(const HardwareDescriptor_t *hardware_table)
 
 int main(void)
 {
-    void* physical_memory = create_memory();
+    physical_memory = create_memory();
     if(physical_memory == NULL)
     {
         printk("Boot failed: could not create physical memory.\n");

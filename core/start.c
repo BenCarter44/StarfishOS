@@ -1,10 +1,10 @@
 
 #include "backend/debugging.h"
-#include "backend/memory.h"
 #include "core/errno.h"
 #include "core/start.h"
 #include "core/swap.h"
 
+extern void *physical_memory;
 
 
 int entrypoint(const HardwareDescriptor_t *hardware_table)
@@ -18,19 +18,7 @@ int entrypoint(const HardwareDescriptor_t *hardware_table)
         return -ENOMEM;
     }
 
-    int memory_status = -ENOMEM;
-    for(unsigned int i = 0; i < MAX_NUMBER_OF_HARDWARE_DEVICES; ++i)
-    {
-        const HardwareDescriptor_t *device = &hardware_table[i];
-        if(device->device_type == HARDWARE_DEVICE_PHYSICAL_MEMORY &&
-           device->descriptor != NULL)
-        {
-            void *physical_memory = (unsigned char *)device->descriptor - MEM_INFO;
-            memory_status = setup_memory(physical_memory);
-            break;
-        }
-    }
-
+    int memory_status = setup_memory(physical_memory);
     if(memory_status < 0)
     {
         printk("Core could not initialize the physical page map.");
