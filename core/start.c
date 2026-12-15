@@ -1,7 +1,7 @@
 
 #include "backend/debugging.h"
 
-int main() 
+int entrypoint() 
 {
     printk("Hello World!\n");
     return 0;
