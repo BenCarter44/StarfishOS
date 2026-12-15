@@ -1,0 +1,7 @@
+#ifndef STARFISH_BACKING_LINUX_DEBUGGING_H
+#define STARFISH_BACKING_LINUX_DEBUGGING_H
+
+#include <stdarg.h>
+#include <stdio.h>
+
+#endif
