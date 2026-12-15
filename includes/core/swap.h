@@ -13,6 +13,8 @@ typedef struct Page {
 _Static_assert(sizeof(Page_t) == 16, "Page_t must be 16 bytes");
 
 int setup_memory(void *physical_memory);
+void *physical_memory_buffer(void);
+uint32_t memory_page_size(void);
 
 /* Returns a page pointer, or (void *)(intptr_t)-ENOMEM when none are free. */
 void *new_page(void);

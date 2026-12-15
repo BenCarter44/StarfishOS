@@ -3,7 +3,7 @@
 
 #include <stdint.h>
 
-#define MAX_TASKS_PER_DEVICE
+#define MAX_TASKS_PER_DRIVER 64
 
 typedef enum DriverType {
     DRIVER_APP,
@@ -51,8 +51,11 @@ typedef struct DriverInfo {
         DriverHWID_t hardware;
     } id;
     DriverMM_t memory_locations;
-    DriverTasks_t tasks[MAX_TASKS_PER_DEVICE];
+    DriverTasks_t tasks[MAX_TASKS_PER_DRIVER];
+    // put at 128 .... 
 } DriverInfo_t;
+
+int create_driver(DriverInfo_t *driver);
 
 
 /*

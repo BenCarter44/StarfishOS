@@ -3,6 +3,7 @@
 #include "core/errno.h"
 #include "core/start.h"
 #include "core/swap.h"
+#include "core/loader.h"
 
 extern void *physical_memory;
 
@@ -32,6 +33,9 @@ int entrypoint(const HardwareDescriptor_t *hardware_table)
             printk("%s", hardware_table[i].name);
         }
     }
+
+    DriverInfo_t di;
+    printk("Sizeof: %u", sizeof(di));
 
     return 0;
 }
