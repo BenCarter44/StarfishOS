@@ -7,3 +7,5 @@ An operating system for AI, natively distributed and secure
 ---
 
 It shares some similarities with my [undergrad "StarfishOS" version](https://github.com/BenCarter44/Starfish-Network), but this one will supersede it!
+
+More architecture and design info coming soon....
