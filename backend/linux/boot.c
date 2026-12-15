@@ -4,7 +4,7 @@
 #include "core/start.h"
 #include "linux_memory.h"
 
-void pretty_print_hardware(const HardwareDescriptor_t *hardware_table)
+static void pretty_print_hardware(const HardwareDescriptor_t *hardware_table)
 {
     if(hardware_table == NULL)
     {
