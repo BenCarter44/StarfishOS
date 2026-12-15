@@ -42,7 +42,7 @@ backend/build/%.o: backend/%.c | $(BUILD_DIRS)
 	$(CC) $(CPPFLAGS) $(BACKEND_CFLAGS) -MMD -MP -c $< -o $@
 
 backend/build/linux/%.o: BACKEND_CFLAGS = $(CFLAGS)
-backend/build/linux/%.o: CPPFLAGS += -Ibackend/linux/include
+backend/build/linux/%.o: CPPFLAGS += -Ibackend/linux/include -D_POSIX_C_SOURCE=200809L
 
 $(BACKEND_LIB): $(BACKEND_OBJS) | backend/build
 	rm -f $@

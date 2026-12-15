@@ -2,6 +2,7 @@
 build/
 AGENTS.md
 starfishOS
+starfish-disk.img
 
 # Prerequisites
 *.d
