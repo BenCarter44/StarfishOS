@@ -40,5 +40,6 @@ typedef struct DiskDescriptor {
 
 // Kernel Physical Memory
 #define HW_TABLE 0
+#define PHYSICAL_MEM_MAP 28 * MB // stores 4 MB of data for physical memory map
 
 #endif

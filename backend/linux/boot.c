@@ -85,5 +85,5 @@ int main(void)
 
     pretty_print_hardware(hardware_table);
 
-    return entrypoint();
+    return entrypoint(hardware_table);
 }
