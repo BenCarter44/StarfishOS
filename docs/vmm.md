@@ -1,17 +1,29 @@
-# Virtual Memory Manager
+# Virtual Memory Translation
 
-The VMM is implemented in `core/vmm.c` and declared in `includes/core/vmm.h`. It keeps a free list of virtual ranges and obtains one physical page from `new_page()` for every virtual page it allocates.
+The current four-level page-table implementation is in `backend/linux/memory.c`; its address definitions and API are in `backend/linux/include/linux_memory.h`.
 
-## Address Regions
+## Address and Table Layout
 
-`memory.h` defines a 1 GiB virtual address space. The general free list initially covers `[VM_TASK_START, VM_EVENT_Q)`—currently 32 MiB through 512 MiB. The low `[VM_PASSTHROUGH, VM_TASK_START)` region translates directly into the same offset of the physical-memory buffer. `VM_EVENT_Q` and `VM_JUMBO` regions are reserved and are not currently part of the general allocator.
+Virtual addresses are 64 bits wide. The upper 16 bits must be zero; the lower 48 bits contain four 9-bit table indices followed by a 12-bit page offset. Each page-table entry is 8 bytes. Its upper 48 bits hold a physical address, while the low 16 bits hold flags. The Linux backend uses read, write, dirty, and valid flags.
 
-## API
+The root table starts at physical offset `PAGE_TABLES` (32 MiB). Free table-page addresses are held in the helpers array stack, whose backing array is in the `PAGE_TABLES_STACK` region immediately before the root. Allocation pops the next address; expunging an empty table pushes its page back. The remaining table pages are reserved up to `PHYS_PAGED_MEM` (36 MiB). Physical addresses are offsets into the Linux backend's 128 MiB `physical_memory` buffer, which `create_memory()` allocates and owns.
 
-- `allocate_range(size)` rounds `size` up to page size, reserves a first-fit virtual range, and backs it with physical pages. It returns a signed `virtual_address_t`; failure is `-ENOMEM`. If backing allocation fails partway through, allocated pages are released and the virtual range remains free.
-- `free_range(address)` expects the exact base returned by `allocate_range()`. It releases the backing pages and coalesces adjacent free ranges. It returns `-ENOMEM` for an unknown allocation.
-- `remaining_mem()` reports free virtual bytes in the general range, not free physical bytes.
-- `virtual_address_to_physical(address)` returns the Linux physical-buffer pointer for passthrough addresses or allocated pages; it returns `NULL` for an unmapped address.
-- `physical_to_virtual_address(pointer)` performs the reverse lookup and returns `-ENOMEM` when the pointer is not mapped.
+## Operations
 
-These translations are software mappings only; they do not program processor page tables. Mapping metadata uses fixed pools sized for the current 32,768-frame physical-memory configuration.
+- `fill_in_translation(virt, phys)` creates intermediate tables as needed and maps an aligned physical page at `virt` with read and write permissions enabled.
+- `configure(virt, readable, writable)` sets the permission bits on an existing mapping and applies them to the corresponding page in the Linux physical-memory mapping.
+- `walk(virt, phys_out)` translates a virtual address, including its page offset, into the physical address output parameter.
+- `expunge(virt)` removes a mapping and reclaims empty lower-level tables.
+- `clear_tlb()` and `clear_tlb_entry()` are no-ops in the hosted Linux backend because it has no hardware TLB.
+
+Page-table operations return `0` on success and a negative errno value on failure. Memory-size and page-count queries return their values directly.
+
+`total_virtual_memory()` and `total_physical_memory()` report address-space and backing-memory sizes. `total_virtual_pages()` and `total_physical_pages()` report the corresponding capacities using the backend's 4 KiB page size.
+
+The Linux backend applies permissions to the physical-memory buffer page with `mprotect()`. Virtual aliases of the same physical frame therefore share the host protection; separate host mappings per virtual address are not implemented.
+
+`pretty_print_vm()` in `helpers/helpers.c` prints the reserved physical-device prefix, then walks valid table branches and reports mapped pages individually while coalescing free adjacent ranges.
+
+`pretty_print_free_physical_memory()` counts unique physical frames referenced by valid leaf entries and reports unreferenced frames above `PHYS_PAGED_MEM`, excluding the reserved physical-memory region. It also reports free page-table stack entries out of `PAGE_TABLE_STACK_CAPACITY`.
+
+The page tables are currently software data structures in the Linux memory buffer. The backend does not install them into a processor's MMU. The operations return `void`, so invalid addresses or missing mappings are ignored; page-table allocation failures are reported with `printk()`.

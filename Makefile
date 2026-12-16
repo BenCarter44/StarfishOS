@@ -36,7 +36,8 @@ all: starfishOS
 
 starfishOS: $(CORE_OBJS) $(START_OBJ) $(USERMODE_LIB) $(FRONT_LIB) $(BACKEND_LIB) $(HELPER_LIB)
 	$(CC) $(LDFLAGS) -o $@ $(CORE_OBJS) $(START_OBJ) \
-		$(USERMODE_LIB) $(FRONT_LIB) $(BACKEND_LIB) $(HELPER_LIB) $(LDLIBS)
+		$(USERMODE_LIB) $(FRONT_LIB) \
+		-Wl,--start-group $(BACKEND_LIB) $(HELPER_LIB) -Wl,--end-group $(LDLIBS)
 
 $(BUILD_DIRS):
 	mkdir -p $@

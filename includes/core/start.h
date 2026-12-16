@@ -4,6 +4,6 @@
 #include "backend/hardware.h"
 #include <stddef.h>
 
-int entrypoint(const HardwareDescriptor_t *hardware_table);
+int entrypoint();
 
 #endif

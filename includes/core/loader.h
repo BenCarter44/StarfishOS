@@ -64,7 +64,7 @@ typedef struct DriverInfo {
     // put at 128 .... 
 } DriverInfo_t;
 
-int create_driver(DriverInfo_t *driver);
+// int create_driver(DriverInfo_t *driver);
 
 
 /*

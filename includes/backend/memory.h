@@ -3,13 +3,28 @@
 #define STARFISH_BACKEND_MEMORY_H
 #include <stdint.h>
 
-#define KB 1024
+#define KB (1024)
 #define MB (1024 * 1024)
 #define GB (1024 * 1024 * 1024)
+#define TB (1024 * 1024 * 1024 * 1024)
 
-// 1 GB virt mem.
-#define VIRTUAL_MEMORY_SIZE 1024 * 1024 * 1024
+typedef uint64_t VirtualAddress_t;
+typedef uint64_t PhysicalAddress_t;
+typedef uint64_t PageTableEntry_t;
 
+#define TOTAL_BITS_VIRT_MEM 48
+#define NUMBER_OF_PAGE_TABLES 4
+#define BITS_PER_PAGE_TABLE 9
+#define BITS_FOR_OFFSET 12
+#define VIRTUAL_PAGE_SIZE (UINT64_C(1) << BITS_FOR_OFFSET)
+#define PAGE_TABLE_ENTRY_ADDRESS_MASK ((UINT64_C(1) << TOTAL_BITS_VIRT_MEM) - 1)
+
+#define PAGE_TABLE_FLAG_READ  (1u << 0)
+#define PAGE_TABLE_FLAG_DIRTY (1u << 1)
+#define PAGE_TABLE_FLAG_VALID (1u << 2)
+#define PAGE_TABLE_FLAG_WRITE (1u << 3)
+
+extern void *physical_memory;
 
 typedef struct DiskDescriptor {
     char name[32];
@@ -20,27 +35,52 @@ typedef struct DiskDescriptor {
     uint32_t loss;
 } DiskDescriptor_t;
 
+uint64_t total_virtual_memory(void);
+uint64_t total_physical_memory(void);
+uint64_t total_virtual_pages(void);
+uint64_t total_physical_pages(void);
+uint64_t get_page_size(void);
+
+/* Status-returning memory operations use 0 for success and negative errno on failure. */
+int clear_tlb(void);
+int free_page_table_count(uint64_t *count_out);
+int clear_tlb_entry(VirtualAddress_t virt);
+int fill_in_translation(VirtualAddress_t virt, PhysicalAddress_t phys);
+int configure(VirtualAddress_t virt, int readable, int writable);
+int expunge(VirtualAddress_t virt);
+int walk(VirtualAddress_t virt, PhysicalAddress_t* phys);
+
 
 // PHYSICAL MEMORY LAYOUT - SIZE IN BYTES
-#define PHYS_NULL_PAGE                   0
+#define PHYS_NULL                        0
 #define MEM_INFO                        32
-#define PHYS_KERNEL_MEM             4 * KB
-#define PHYS_PAGED_MEM             32 * MB
+#define PHYS_KERNEL                 4 * KB
+#define HARDWARE_TABLE              4 * KB
+#define DRIVER_MAP                 24 * MB
+#define PHYSICAL_MEM_MAP           28 * MB
+#define PAGE_TABLES_STACK          (32 * MB - 64 * KB)
+#define PAGE_TABLES                32 * MB
+#define PHYS_PAGED_MEM             36 * MB
 
-// VIRTUAL MEMORY LAYOUT -  SIZE IN BYTES
-#define VM_PASSTHROUGH                                  0
-#define VM_TASK_START                             32 * MB
-#define VM_EVENT_Q        (VIRTUAL_MEMORY_SIZE - 512 * MB)
-#define VM_JUMBO          (VIRTUAL_MEMORY_SIZE - 384 * MB)
+
+
+#define PAGE_TABLE_STACK_CAPACITY \
+    ((PAGE_TABLES - PAGE_TABLES_STACK) / sizeof(PhysicalAddress_t))
+
 
 // DISK MEMORY LAYOUT - SIZE IN BYTES
 #define DISK_SUPERBLOCK             0
 #define DISK_PAGED_MEM         4 * KB
 
 
-// Kernel Physical Memory
-#define HW_TABLE 0
-#define PHYSICAL_MEM_MAP (28 * MB) // stores 4 MB of data for physical memory map
-#define DRIVER_MAP       (24 * MB) // stores 4 MB of driver map
+
+// VIRTUAL MEMORY LAYOUT -  SIZE IN BYTES
+#define VIRTUAL_MEMORY_SIZE (UINT64_C(1) << 48)
+
+#define VM_KERNEL                  0
+#define VM_TASK_DEF          32 * MB
+#define VM_EVENT_Q           64 * TB
+#define VM_JUMBO            128 * TB
+
 
 #endif

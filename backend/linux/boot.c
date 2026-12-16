@@ -2,77 +2,25 @@
 #include "backend/debugging.h"
 #include "backend/hardware.h"
 #include "core/start.h"
+#include "helpers/helpers.h"
 #include "linux_memory.h"
-
-void *physical_memory; // global!
-
-static void pretty_print_hardware(const HardwareDescriptor_t *hardware_table)
-{
-    if(hardware_table == NULL)
-    {
-        printk("Hardware table is unavailable.\n");
-        return;
-    }
-
-    printk("\nStarfishOS hardware inventory\n");
-    printk("=============================\n");
-
-    unsigned int devices_printed = 0;
-    for(unsigned int i = 0; i < MAX_NUMBER_OF_HARDWARE_DEVICES; ++i)
-    {
-        const HardwareDescriptor_t *device = &hardware_table[i];
-        if(device->descriptor == NULL)
-        {
-            continue;
-        }
-
-        const DiskDescriptor_t *descriptor = device->descriptor;
-        const char *type_name = "Unknown device";
-        switch(device->device_type)
-        {
-            case HARDWARE_DEVICE_PHYSICAL_MEMORY:
-                type_name = "Physical memory";
-                break;
-            case HARDWARE_DEVICE_DISK:
-                type_name = "Disk";
-                break;
-        }
-
-        uint64_t size_bytes = (uint64_t)descriptor->frame_size * descriptor->frames;
-        unsigned long long size_mib = (unsigned long long)(size_bytes / MB);
-        unsigned long long size_total = (unsigned long long)size_bytes;
-
-        printk("\n%u. %s (%s)\n", ++devices_printed, device->name, type_name);
-        printk("   Capacity: %llu MiB (%llu bytes)\n", size_mib, size_total);
-        printk("   Frame/block size: %u bytes\n", descriptor->frame_size);
-        printk("   Frame/block count: %u\n", descriptor->frames);
-        printk("   Paged memory starts at: %llu bytes\n",
-            (unsigned long long)descriptor->paged_start);
-        printk("   Priority: %u; loss: %u\n", descriptor->priority, descriptor->loss);
-    }
-
-    if(devices_printed == 0)
-    {
-        printk("No devices are registered.\n");
-    }
-
-    printk("\n");
-}
 
 int main(void)
 {
-    physical_memory = create_memory();
-    if(physical_memory == NULL)
+    int memory_status = create_memory();
+    if(memory_status < 0)
     {
-        printk("Boot failed: could not create physical memory.\n");
+        printk("Boot failed: could not create physical memory (%d).\n",
+            -memory_status);
         return 1;
     }
 
-    void* disk_memory = create_disk();
-    if(disk_memory == NULL)
+    void *disk_memory = NULL;
+    int disk_status = create_disk(&disk_memory);
+    if(disk_status < 0)
     {
-        printk("Boot failed: could not create disk memory.\n");
-        free(physical_memory);
+        printk("Boot failed: could not create disk memory (%d).\n", -disk_status);
+        munmap(physical_memory, PHYSICAL_MEMORY);
         return 1;
     }
 
@@ -80,12 +28,84 @@ int main(void)
     if(hardware_table == NULL)
     {
         printk("Boot failed: could not create hardware table.\n");
-        free(physical_memory);
+        munmap(physical_memory, PHYSICAL_MEMORY);
         munmap(disk_memory, DISK_MEMORY);
         return 1;
     }
 
     pretty_print_hardware(hardware_table);
+    pretty_print_vm();
 
-    return entrypoint(hardware_table);
+    // let's run a test!
+
+    // uint64_t page_size = get_page_size();
+
+    // for(int i = 0; i < 6; i++)
+    // {
+    //     VirtualAddress_t virt = (uint64_t)i * page_size + PHYS_PAGED_MEM;
+
+    //     PhysicalAddress_t phys;
+    //     int err = walk(virt, &phys);
+    //     printk("Got: %d for attempting to access virt: 0x%llx --> 0x%llx\n", err, virt, phys);
+    //     // try alloc
+        
+
+    //     // physical allocator .... the memory.c only does paging, not
+    //     // allocation. (Does allocate page tables, but that is it)
+
+    //     phys = i * get_page_size() + PHYS_PAGED_MEM + get_page_size();
+
+    //     err = fill_in_translation(virt, phys);
+    //     printk("Got: %d for attempting to fill in: 0x%llx --> 0x%llx\n", err, virt, phys);
+
+    //     err = walk(virt, &phys);
+    //     printk("Got: %d for attempting to access virt: 0x%llx --> 0x%llx\n", err, virt, phys);
+    // }
+
+    // for(int i = 0; i < 2; i++)
+    // {
+    //     VirtualAddress_t virt = (uint64_t)i * page_size + PHYS_PAGED_MEM;
+
+    //     int err = expunge(virt);
+    //     printk("Got: %d for attempting to expunge virt: 0x%llx\n", err, virt);
+
+    //     PhysicalAddress_t phys;
+    //     err = walk(virt, &phys);
+    //     printk("Got: %d for attempting to access virt: 0x%llx --> 0x%llx\n", err, virt, phys);
+    // }
+
+    pretty_print_vm();
+
+    // // max test
+    // for(int i = 2; i < 6; i++)
+    // {
+    //     VirtualAddress_t virt = (uint64_t)i * page_size + PHYS_PAGED_MEM;
+
+    //     int err = expunge(virt);
+    //     printk("Got: %d for attempting to expunge virt: 0x%llx\n", err, virt);
+
+    //     PhysicalAddress_t phys;
+    //     err = walk(virt, &phys);
+    //     printk("Got: %d for attempting to access virt: 0x%llx --> 0x%llx\n", err, virt, phys);
+    // }
+    
+    printk("Pages Kernel: %u\n", PHYS_PAGED_MEM / get_page_size());
+    for(uint64_t i = 0; i < PHYS_PAGED_MEM / get_page_size(); i++)
+    {
+        VirtualAddress_t virt = i * get_page_size();
+
+        PhysicalAddress_t phys;
+        int err = walk(virt, &phys);
+        if(err < 0 || virt != phys)
+        {
+            printk("Got: %d for attempting to access virt: 0x%llx --> 0x%llx\n", err, virt, phys);
+        }
+    }
+
+    pretty_print_free_physical_memory();
+
+
+
+
+    return 0; // entrypoint(hardware_table);
 }

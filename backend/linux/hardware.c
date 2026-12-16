@@ -10,7 +10,7 @@ HardwareDescriptor_t *create_hardware_table(void *physical_memory, void *disk_me
     }
 
     HardwareDescriptor_t *table = (HardwareDescriptor_t *)
-        ((unsigned char *)physical_memory + PHYS_KERNEL_MEM + HW_TABLE);
+        ((unsigned char *)physical_memory + HARDWARE_TABLE);
 
 
     memset(table, 0, sizeof(*table) * MAX_NUMBER_OF_HARDWARE_DEVICES);
