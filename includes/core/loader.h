@@ -10,6 +10,12 @@ typedef enum DriverType {
     DRIVER_HW
 } DriverType_t;
 
+typedef enum TriggerMethod {
+    POLL,
+    ASYNC,
+    SEQ
+} TriggerMethod_t;
+
 
 // driver memory model
 
@@ -41,7 +47,7 @@ typedef struct DeviceTaskPermissions {
 typedef struct DriverTasks {
     TaskID_t id;
     DeviceTaskPermissions_t perm; 
-    void (*entry)();
+    void (*entry)(void);
 } DriverTasks_t;
 
 typedef struct DriverInfo {
@@ -51,7 +57,10 @@ typedef struct DriverInfo {
         DriverHWID_t hardware;
     } id;
     DriverMM_t memory_locations;
+    TriggerMethod_t trigger_method;
     DriverTasks_t tasks[MAX_TASKS_PER_DRIVER];
+    int (*driver_main)(void);
+
     // put at 128 .... 
 } DriverInfo_t;
 
