@@ -279,14 +279,88 @@ void pretty_print_free_physical_memory(void)
 
     if(free_page_table_count(&free_page_tables) == 0)
     {
-        printk("Page-table pages available: %llu out of %llu\n",
+        uint64_t allocated_page_tables =
+            PAGE_TABLE_STACK_CAPACITY - free_page_tables;
+        printk("Page-table pages available: %llu out of %llu (%llu allocated; %llu total including root)\n",
             (unsigned long long)free_page_tables,
-            (unsigned long long)PAGE_TABLE_STACK_CAPACITY);
+            (unsigned long long)PAGE_TABLE_STACK_CAPACITY,
+            (unsigned long long)allocated_page_tables,
+            (unsigned long long)(allocated_page_tables + 1));
     }
     else
     {
         printk("Page-table availability could not be queried.\n");
     }
+}
+
+void pretty_print_page_table_usage(VirtualAddress_t virtual_address,
+    unsigned int level)
+{
+    if(level == 0 || level > NUMBER_OF_PAGE_TABLES)
+    {
+        printk("Page table usage for VA 0x%llx at level %u: (N/A)\n",
+            (unsigned long long)virtual_address, level);
+        return;
+    }
+
+    PhysicalAddress_t translated_address;
+    if(walk(virtual_address, &translated_address) < 0)
+    {
+        printk("Page table usage for VA 0x%llx at level %u: (N/A)\n",
+            (unsigned long long)virtual_address, level);
+        return;
+    }
+
+    const uint64_t entry_count = UINT64_C(1) << BITS_PER_PAGE_TABLE;
+    uint64_t table_address = PAGE_TABLES;
+    for(unsigned int current_level = 1; current_level < level; ++current_level)
+    {
+        PageTableEntry_t *table = physical_page_table(table_address);
+        if(table == NULL)
+        {
+            printk("Page table usage for VA 0x%llx at level %u: (N/A)\n",
+                (unsigned long long)virtual_address, level);
+            return;
+        }
+
+        unsigned int shift = BITS_FOR_OFFSET +
+            BITS_PER_PAGE_TABLE * (NUMBER_OF_PAGE_TABLES - current_level - 1);
+        uint64_t index = (virtual_address >> shift) & (entry_count - 1);
+        PageTableEntry_t entry = table[index];
+        if((entry & PAGE_TABLE_FLAG_VALID) == 0)
+        {
+            printk("Page table usage for VA 0x%llx at level %u: (N/A)\n",
+                (unsigned long long)virtual_address, level);
+            return;
+        }
+
+        table_address = (entry >> 16) & PAGE_TABLE_ENTRY_ADDRESS_MASK;
+    }
+
+    PageTableEntry_t *page_table = physical_page_table(table_address);
+    if(page_table == NULL)
+    {
+        printk("Page table usage for VA 0x%llx at level %u: (N/A)\n",
+            (unsigned long long)virtual_address, level);
+        return;
+    }
+
+    uint64_t used_entries = 0;
+    for(uint64_t index = 0; index < entry_count; ++index)
+    {
+        if((page_table[index] & PAGE_TABLE_FLAG_VALID) != 0)
+        {
+            ++used_entries;
+        }
+    }
+
+    const uint64_t used_percent = (used_entries * 100) / entry_count;
+    printk("Page table usage for VA 0x%llx at level %u: %llu out of %llu entries (%llu%% full)\n",
+        (unsigned long long)virtual_address,
+        level,
+        (unsigned long long)used_entries,
+        (unsigned long long)entry_count,
+        (unsigned long long)used_percent);
 }
 
 void pretty_print_hardware(const HardwareDescriptor_t *hardware_table)

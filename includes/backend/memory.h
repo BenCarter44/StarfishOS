@@ -50,7 +50,6 @@ int configure(VirtualAddress_t virt, int readable, int writable);
 int expunge(VirtualAddress_t virt);
 int walk(VirtualAddress_t virt, PhysicalAddress_t* phys);
 
-
 // PHYSICAL MEMORY LAYOUT - SIZE IN BYTES
 #define PHYS_NULL                        0
 #define MEM_INFO                        32
@@ -58,14 +57,18 @@ int walk(VirtualAddress_t virt, PhysicalAddress_t* phys);
 #define HARDWARE_TABLE              4 * KB
 #define DRIVER_MAP                 24 * MB
 #define PHYSICAL_MEM_MAP           28 * MB
-#define PAGE_TABLES_STACK          (32 * MB - 64 * KB)
-#define PAGE_TABLES                32 * MB
+
+// stores 8 bytes per page table
+#define PAGE_TABLES_STACK          (36 * MB - 512 * KB - 256 * KB)
+// num page tables * page size
+#define PAGE_TABLES                (36 * MB - 512 * KB)
+// remaining mem
 #define PHYS_PAGED_MEM             36 * MB
 
 
 
 #define PAGE_TABLE_STACK_CAPACITY \
-    ((PAGE_TABLES - PAGE_TABLES_STACK) / sizeof(PhysicalAddress_t))
+    (((PHYS_PAGED_MEM - PAGE_TABLES) / VIRTUAL_PAGE_SIZE) - 1)
 
 
 // DISK MEMORY LAYOUT - SIZE IN BYTES

@@ -38,56 +38,44 @@ int main(void)
 
     // let's run a test!
 
-    // uint64_t page_size = get_page_size();
+    uint64_t page_size = get_page_size();
 
-    // for(int i = 0; i < 6; i++)
-    // {
-    //     VirtualAddress_t virt = (uint64_t)i * page_size + PHYS_PAGED_MEM;
+    for(int i = 0; i < 6; i++)
+    {
+        VirtualAddress_t virt = (uint64_t)i * page_size + PHYS_PAGED_MEM;
 
-    //     PhysicalAddress_t phys;
-    //     int err = walk(virt, &phys);
-    //     printk("Got: %d for attempting to access virt: 0x%llx --> 0x%llx\n", err, virt, phys);
-    //     // try alloc
+        PhysicalAddress_t phys;
+        int err = walk(virt, &phys);
+        printk("Got: %d for attempting to access virt: 0x%llx --> 0x%llx\n", err, virt, phys);
+        // try alloc
         
 
-    //     // physical allocator .... the memory.c only does paging, not
-    //     // allocation. (Does allocate page tables, but that is it)
+        // physical allocator .... the memory.c only does paging, not
+        // allocation. (Does allocate page tables, but that is it)
 
-    //     phys = i * get_page_size() + PHYS_PAGED_MEM + get_page_size();
+        phys = i * get_page_size() + PHYS_PAGED_MEM + get_page_size();
 
-    //     err = fill_in_translation(virt, phys);
-    //     printk("Got: %d for attempting to fill in: 0x%llx --> 0x%llx\n", err, virt, phys);
+        err = fill_in_translation(virt, phys);
+        printk("Got: %d for attempting to fill in: 0x%llx --> 0x%llx\n", err, virt, phys);
 
-    //     err = walk(virt, &phys);
-    //     printk("Got: %d for attempting to access virt: 0x%llx --> 0x%llx\n", err, virt, phys);
-    // }
+        err = walk(virt, &phys);
+        printk("Got: %d for attempting to access virt: 0x%llx --> 0x%llx\n", err, virt, phys);
+    }
 
-    // for(int i = 0; i < 2; i++)
-    // {
-    //     VirtualAddress_t virt = (uint64_t)i * page_size + PHYS_PAGED_MEM;
+    for(int i = 0; i < 2; i++)
+    {
+        VirtualAddress_t virt = (uint64_t)i * page_size + PHYS_PAGED_MEM;
 
-    //     int err = expunge(virt);
-    //     printk("Got: %d for attempting to expunge virt: 0x%llx\n", err, virt);
+        int err = expunge(virt);
+        printk("Got: %d for attempting to expunge virt: 0x%llx\n", err, virt);
 
-    //     PhysicalAddress_t phys;
-    //     err = walk(virt, &phys);
-    //     printk("Got: %d for attempting to access virt: 0x%llx --> 0x%llx\n", err, virt, phys);
-    // }
+        PhysicalAddress_t phys;
+        err = walk(virt, &phys);
+        printk("Got: %d for attempting to access virt: 0x%llx --> 0x%llx\n", err, virt, phys);
+    }
 
     pretty_print_vm();
 
-    // // max test
-    // for(int i = 2; i < 6; i++)
-    // {
-    //     VirtualAddress_t virt = (uint64_t)i * page_size + PHYS_PAGED_MEM;
-
-    //     int err = expunge(virt);
-    //     printk("Got: %d for attempting to expunge virt: 0x%llx\n", err, virt);
-
-    //     PhysicalAddress_t phys;
-    //     err = walk(virt, &phys);
-    //     printk("Got: %d for attempting to access virt: 0x%llx --> 0x%llx\n", err, virt, phys);
-    // }
     
     printk("Pages Kernel: %u\n", PHYS_PAGED_MEM / get_page_size());
     for(uint64_t i = 0; i < PHYS_PAGED_MEM / get_page_size(); i++)
@@ -102,7 +90,24 @@ int main(void)
         }
     }
 
+    printk("Pages Kernel: %u\n", PHYS_PAGED_MEM / get_page_size());
+    for(uint64_t i = PHYS_PAGED_MEM / get_page_size(); i < total_physical_memory() / get_page_size(); i++)
+    {
+        VirtualAddress_t virt = i * get_page_size();
+
+        PhysicalAddress_t phys;
+        // int err = walk(virt, &phys);
+        phys = virt;
+        int err = fill_in_translation(virt, phys);
+        if(err < 0)
+        {
+            printk("Got: %d for attempting to fill virt: 0x%llx --> 0x%llx\n", err, virt, phys);
+        }
+    }
+
     pretty_print_free_physical_memory();
+    pretty_print_page_table_usage(7000, 3);
+    // pretty_print_vm();
 
 
 

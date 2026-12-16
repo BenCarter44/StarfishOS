@@ -424,7 +424,7 @@ int free_page_table_count(uint64_t *count_out)
         return -ENOMEM;
     }
 
-    *count_out = PAGE_TABLE_STACK_CAPACITY - page_table_stack->count;
+    *count_out = page_table_stack->count;
     return 0;
 }
 
