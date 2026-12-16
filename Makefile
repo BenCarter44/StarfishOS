@@ -10,13 +10,15 @@ LDLIBS ?=
 BUILD_DIRS := backend/build core/build frontend/build helpers/build usermode/build
 
 BACKEND_SRCS := $(shell find backend -type f -name '*.c' -not -path 'backend/build/*')
+BACKEND_ASM_SRCS := $(shell find backend -type f -name '*.S' -not -path 'backend/build/*')
 CORE_SRCS := $(filter-out core/start.c,$(shell find core -type f -name '*.c' -not -path 'core/build/*'))
 FRONTEND_SRCS := $(shell find frontend -type f -name '*.c' -not -path 'frontend/build/*')
 HELPER_SRCS := $(shell find helpers -type f -name '*.c' -not -path 'helpers/build/*')
 USERMODE_SRCS := $(shell find usermode -type f -name '*.c' -not -path 'usermode/build/*')
 BACKEND_CFLAGS = $(FREESTANDING_CFLAGS)
 
-BACKEND_OBJS := $(patsubst backend/%.c,backend/build/%.o,$(BACKEND_SRCS))
+BACKEND_OBJS := $(patsubst backend/%.c,backend/build/%.o,$(BACKEND_SRCS)) \
+	$(patsubst backend/%.S,backend/build/%.o,$(BACKEND_ASM_SRCS))
 CORE_OBJS := $(patsubst core/%.c,core/build/%.o,$(CORE_SRCS))
 FRONTEND_OBJS := $(patsubst frontend/%.c,frontend/build/%.o,$(FRONTEND_SRCS))
 HELPER_OBJS := $(patsubst helpers/%.c,helpers/build/%.o,$(HELPER_SRCS))
@@ -45,6 +47,10 @@ $(BUILD_DIRS):
 backend/build/%.o: backend/%.c | $(BUILD_DIRS)
 	mkdir -p $(dir $@)
 	$(CC) $(CPPFLAGS) $(BACKEND_CFLAGS) -MMD -MP -c $< -o $@
+
+backend/build/%.o: backend/%.S | $(BUILD_DIRS)
+	mkdir -p $(dir $@)
+	$(CC) $(CPPFLAGS) -g3 -MMD -MP -c $< -o $@
 
 backend/build/linux/%.o: BACKEND_CFLAGS = $(CFLAGS)
 backend/build/linux/%.o: CPPFLAGS += -Ibackend/linux/include -D_POSIX_C_SOURCE=200809L

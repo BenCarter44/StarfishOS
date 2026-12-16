@@ -4,14 +4,14 @@ The current four-level page-table implementation is in `backend/linux/memory.c`;
 
 ## Address and Table Layout
 
-Virtual addresses are 64 bits wide. The upper 16 bits must be zero; the lower 48 bits contain four 9-bit table indices followed by a 12-bit page offset. Each page-table entry is 8 bytes. Its upper 48 bits hold a physical address, while the low 16 bits hold flags. The Linux backend uses read, write, dirty, and valid flags.
+Virtual addresses are 64 bits wide. The upper 16 bits must be zero; the lower 48 bits contain four 9-bit table indices followed by a 12-bit page offset. Each page-table entry is 8 bytes. Its upper 48 bits hold a physical address, while the low 16 bits hold flags. The Linux backend uses read, write, execute, dirty, and valid flags. Mappings start non-executable.
 
 The root table starts at physical offset `PAGE_TABLES` (32 MiB). Free table-page addresses are held in the helpers array stack, whose backing array is in the `PAGE_TABLES_STACK` region immediately before the root. Allocation pops the next address; expunging an empty table pushes its page back. The remaining table pages are reserved up to `PHYS_PAGED_MEM` (36 MiB). Physical addresses are offsets into the Linux backend's 128 MiB `physical_memory` buffer, which `create_memory()` allocates and owns.
 
 ## Operations
 
-- `fill_in_translation(virt, phys)` creates intermediate tables as needed and maps an aligned physical page at `virt` with read and write permissions enabled.
-- `configure(virt, readable, writable)` sets the permission bits on an existing mapping and applies them to the corresponding page in the Linux physical-memory mapping.
+- `fill_in_translation(virt, phys)` creates intermediate tables as needed and maps an aligned physical page at `virt` with read and write permissions enabled and execution disabled.
+- `configure(virt, readable, writable, executable)` sets the permission bits on an existing mapping and applies them to the corresponding page in the Linux physical-memory mapping.
 - `walk(virt, phys_out)` translates a virtual address, including its page offset, into the physical address output parameter.
 - `expunge(virt)` removes a mapping and reclaims empty lower-level tables.
 - `clear_tlb()` and `clear_tlb_entry()` are no-ops in the hosted Linux backend because it has no hardware TLB.

@@ -37,7 +37,8 @@ Backands:
 1. Linux Backend.
   - No true virtual memory. Can run drivers, but can't separate them securely.
   - Can't easily do scheduling (well... with setjmp and longjmp.)
-  - No true ELF .... drivers are just functions.
+  - No true ELF .... drivers are just functions.... I can put it on heap though!
+    (and make the page executable. )
 
 
 How can then page tables work?

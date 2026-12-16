@@ -23,6 +23,7 @@ typedef uint64_t PageTableEntry_t;
 #define PAGE_TABLE_FLAG_DIRTY (1u << 1)
 #define PAGE_TABLE_FLAG_VALID (1u << 2)
 #define PAGE_TABLE_FLAG_WRITE (1u << 3)
+#define PAGE_TABLE_FLAG_EXECUTE (1u << 4)
 
 extern void *physical_memory;
 
@@ -46,7 +47,7 @@ int clear_tlb(void);
 int free_page_table_count(uint64_t *count_out);
 int clear_tlb_entry(VirtualAddress_t virt);
 int fill_in_translation(VirtualAddress_t virt, PhysicalAddress_t phys);
-int configure(VirtualAddress_t virt, int readable, int writable);
+int configure(VirtualAddress_t virt, int readable, int writable, int executable);
 int expunge(VirtualAddress_t virt);
 int walk(VirtualAddress_t virt, PhysicalAddress_t* phys);
 

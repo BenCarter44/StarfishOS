@@ -10,7 +10,7 @@ The Linux backend (`backend/linux/`) lets the OS prototype run as a hosted progr
 
 ## Memory Devices
 
-`memory.c` creates a 128 MiB read/write physical-memory mapping with `mmap`. A `DiskDescriptor_t` is stored at `MEM_INFO`; it describes 4 KiB frames and the reserved/usable memory boundary. `configure()` applies per-frame read/write protections with `mprotect()`.
+`memory.c` creates a 128 MiB read/write physical-memory mapping with `mmap`. A `DiskDescriptor_t` is stored at `MEM_INFO`; it describes 4 KiB frames and the reserved/usable memory boundary. New page mappings are read/write and non-executable. `configure()` applies per-frame read/write/execute protections with `mprotect()`.
 
 After initializing the page-table stack and root, `create_memory()` identity-maps every 4 KiB page from physical offset zero up to (but not including) `PHYS_PAGED_MEM`, covering the kernel and reserved metadata region.
 

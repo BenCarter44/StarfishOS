@@ -94,7 +94,8 @@ static int valid_physical_page(PhysicalAddress_t phys)
         (phys & ~PAGE_TABLE_ENTRY_ADDRESS_MASK) == 0;
 }
 
-static int protect_physical_page(PhysicalAddress_t phys, int readable, int writable)
+static int protect_physical_page(PhysicalAddress_t phys, int readable,
+    int writable, int executable)
 {
     int protection = 0;
     if(readable)
@@ -104,6 +105,10 @@ static int protect_physical_page(PhysicalAddress_t phys, int readable, int writa
     if(writable)
     {
         protection |= PROT_WRITE;
+    }
+    if(executable)
+    {
+        protection |= PROT_EXEC;
     }
 
     void *page = (unsigned char *)physical_memory + phys;
@@ -456,7 +461,8 @@ int fill_in_translation(VirtualAddress_t virt, PhysicalAddress_t phys)
     if((*leaf & PAGE_TABLE_FLAG_VALID) != 0)
     {
         PhysicalAddress_t previous_phys = entry_physical_address(*leaf);
-        if(previous_phys != phys && !protect_physical_page(previous_phys, 1, 1))
+        if(previous_phys != phys &&
+           !protect_physical_page(previous_phys, 1, 1, 0))
         {
             int error = errno;
             printk("Unable to restore previous page permissions: %d\n", error);
@@ -464,7 +470,7 @@ int fill_in_translation(VirtualAddress_t virt, PhysicalAddress_t phys)
         }
     }
 
-    if(!protect_physical_page(phys, 1, 1))
+    if(!protect_physical_page(phys, 1, 1, 0))
     {
         int error = errno;
         printk("Unable to set default page permissions: %d\n", error);
@@ -476,7 +482,7 @@ int fill_in_translation(VirtualAddress_t virt, PhysicalAddress_t phys)
     return clear_tlb_entry(virt);
 }
 
-int configure(VirtualAddress_t virt, int readable, int writable)
+int configure(VirtualAddress_t virt, int readable, int writable, int executable)
 {
     if(!valid_virtual_address(virt))
     {
@@ -490,7 +496,8 @@ int configure(VirtualAddress_t virt, int readable, int writable)
     }
 
     PhysicalAddress_t phys = entry_physical_address(*leaf);
-    if(!protect_physical_page(phys, readable != 0, writable != 0))
+    if(!protect_physical_page(phys, readable != 0, writable != 0,
+        executable != 0))
     {
         int error = errno;
         printk("Unable to configure page permissions: %d\n", error);
@@ -498,7 +505,8 @@ int configure(VirtualAddress_t virt, int readable, int writable)
     }
 
     uint16_t flags = (uint16_t)(*leaf & PAGE_TABLE_ENTRY_FLAGS_MASK);
-    flags &= (uint16_t)~(PAGE_TABLE_FLAG_READ | PAGE_TABLE_FLAG_WRITE);
+    flags &= (uint16_t)~(PAGE_TABLE_FLAG_READ | PAGE_TABLE_FLAG_WRITE |
+        PAGE_TABLE_FLAG_EXECUTE);
     if(readable)
     {
         flags |= PAGE_TABLE_FLAG_READ;
@@ -506,6 +514,10 @@ int configure(VirtualAddress_t virt, int readable, int writable)
     if(writable)
     {
         flags |= PAGE_TABLE_FLAG_WRITE;
+    }
+    if(executable)
+    {
+        flags |= PAGE_TABLE_FLAG_EXECUTE;
     }
     flags |= PAGE_TABLE_FLAG_VALID;
     *leaf = encode_entry(phys, flags);
@@ -528,7 +540,7 @@ int expunge(VirtualAddress_t virt)
     }
 
     PhysicalAddress_t phys = entry_physical_address(*leaf);
-    if(!protect_physical_page(phys, 1, 1))
+    if(!protect_physical_page(phys, 1, 1, 0))
     {
         int error = errno;
         printk("Unable to restore default page permissions: %d\n", error);

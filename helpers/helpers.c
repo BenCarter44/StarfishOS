@@ -82,20 +82,23 @@ static void print_mapping(VMPrintState_t *state,
         (unsigned long long)physical_address,
         (unsigned long long)physical_page_number);
 
-    if((flags & (PAGE_TABLE_FLAG_READ | PAGE_TABLE_FLAG_WRITE)) ==
-       (PAGE_TABLE_FLAG_READ | PAGE_TABLE_FLAG_WRITE))
-    {
-        printk("READ|WRITE");
-    }
-    else if((flags & PAGE_TABLE_FLAG_READ) != 0)
+    int has_access = 0;
+    if((flags & PAGE_TABLE_FLAG_READ) != 0)
     {
         printk("READ");
+        has_access = 1;
     }
-    else if((flags & PAGE_TABLE_FLAG_WRITE) != 0)
+    if((flags & PAGE_TABLE_FLAG_WRITE) != 0)
     {
-        printk("WRITE");
+        printk(has_access ? "|WRITE" : "WRITE");
+        has_access = 1;
     }
-    else
+    if((flags & PAGE_TABLE_FLAG_EXECUTE) != 0)
+    {
+        printk(has_access ? "|EXECUTE" : "EXECUTE");
+        has_access = 1;
+    }
+    if(!has_access)
     {
         printk("no access");
     }

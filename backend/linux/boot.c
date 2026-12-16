@@ -4,6 +4,8 @@
 #include "core/start.h"
 #include "helpers/helpers.h"
 #include "linux_memory.h"
+#include "backend/context_switch.h"
+#include "linux_switch.h"
 
 int main(void)
 {
@@ -110,6 +112,18 @@ int main(void)
     // pretty_print_vm();
 
 
+    // test timer
+
+    volatile int repeat = 0;
+    volatile cpu_state_t state;
+    
+    capture_cpu_state((void*)&state);
+    printk("Hello! %d\n", repeat);
+    repeat++;
+    if(repeat < 7)
+    {
+        resume_cpu_state((void*)&state);
+    }
 
 
     return 0; // entrypoint(hardware_table);
