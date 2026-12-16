@@ -4,7 +4,7 @@ StarfishOS is a hobby operating system organized around a frontend, core, and ba
 
 ## Layers
 
-- **Frontend (`front/`)**: syscall-facing interfaces. The current implementation is a stub; shared declarations belong in `includes/front/`.
+- **Frontend (`frontend/`)**: syscall-facing interfaces and stubs. Shared declarations belong in `includes/frontend/`.
 - **Core (`core/`)**: startup coordination, physical page allocation (`swap.c`), virtual range management (`vmm.c`), driver registration (`loader.c`), scheduling (`scheduler.c`), and task dispatch (`router.c`). Public headers live in `includes/core/`.
 - **Backend (`backend/`)**: platform-specific memory, boot, hardware discovery, and debug output. The implemented backend is `backend/linux/`; additional backends can use their own subdirectories. Shared backend interfaces are in `includes/backend/`, and platform-only headers are in `backend/<platform>/include/`.
 - **Usermode (`usermode/`)**: driver implementations and their support library. `program1.c` is the current example.

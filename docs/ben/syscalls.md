@@ -3,15 +3,15 @@
 
 ## For drivers:
 
-10. Create Driver
+10. Create Driver(driver_info* addr)
 11. Setup (pick as poll, auto, sequential)
-12. DefineTask
-13. RemoveTask
-14. Poll
+12. DefineTask(task_info* task) --> task_descriptor
+13. RemoveTask(task_descriptor* task_descriptor)
+14. Poll(result* addr)
 
 ## General - For Tasks
-20. Call
-21. Exit
+20. Call(envelope_headers, envelope_body)
+21. Exit(status)
 22. create_envelope(int num_of_pages)
 
 ## General - Threading

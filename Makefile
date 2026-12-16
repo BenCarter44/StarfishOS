@@ -7,36 +7,36 @@ CPPFLAGS += -Iincludes
 LDFLAGS ?=
 LDLIBS ?=
 
-BUILD_DIRS := backend/build core/build front/build helpers/build usermode/build
+BUILD_DIRS := backend/build core/build frontend/build helpers/build usermode/build
 
 BACKEND_SRCS := $(shell find backend -type f -name '*.c' -not -path 'backend/build/*')
 CORE_SRCS := $(filter-out core/start.c,$(shell find core -type f -name '*.c' -not -path 'core/build/*'))
-FRONT_SRCS := $(shell find front -type f -name '*.c' -not -path 'front/build/*')
+FRONTEND_SRCS := $(shell find frontend -type f -name '*.c' -not -path 'frontend/build/*')
 HELPER_SRCS := $(shell find helpers -type f -name '*.c' -not -path 'helpers/build/*')
 USERMODE_SRCS := $(shell find usermode -type f -name '*.c' -not -path 'usermode/build/*')
 BACKEND_CFLAGS = $(FREESTANDING_CFLAGS)
 
 BACKEND_OBJS := $(patsubst backend/%.c,backend/build/%.o,$(BACKEND_SRCS))
 CORE_OBJS := $(patsubst core/%.c,core/build/%.o,$(CORE_SRCS))
-FRONT_OBJS := $(patsubst front/%.c,front/build/%.o,$(FRONT_SRCS))
+FRONTEND_OBJS := $(patsubst frontend/%.c,frontend/build/%.o,$(FRONTEND_SRCS))
 HELPER_OBJS := $(patsubst helpers/%.c,helpers/build/%.o,$(HELPER_SRCS))
 USERMODE_OBJS := $(patsubst usermode/%.c,usermode/build/%.o,$(USERMODE_SRCS))
 START_OBJ := core/build/start.o
 BACKEND_LIB := backend/build/libbackend.a
-FRONT_LIB := front/build/libfront.a
+FRONTEND_LIB := frontend/build/libfrontend.a
 HELPER_LIB := helpers/build/libhelpers.a
 USERMODE_LIB := usermode/build/libusermode.a
 DEPFILES := $(BACKEND_OBJS:.o=.d) $(CORE_OBJS:.o=.d) \
-	$(FRONT_OBJS:.o=.d) $(HELPER_OBJS:.o=.d) \
+	$(FRONTEND_OBJS:.o=.d) $(HELPER_OBJS:.o=.d) \
 	$(USERMODE_OBJS:.o=.d) $(START_OBJ:.o=.d)
 
 .PHONY: all clean
 
 all: starfishOS
 
-starfishOS: $(CORE_OBJS) $(START_OBJ) $(USERMODE_LIB) $(FRONT_LIB) $(BACKEND_LIB) $(HELPER_LIB)
+starfishOS: $(CORE_OBJS) $(START_OBJ) $(USERMODE_LIB) $(FRONTEND_LIB) $(BACKEND_LIB) $(HELPER_LIB)
 	$(CC) $(LDFLAGS) -o $@ $(CORE_OBJS) $(START_OBJ) \
-		$(USERMODE_LIB) $(FRONT_LIB) \
+		$(USERMODE_LIB) $(FRONTEND_LIB) \
 		-Wl,--start-group $(BACKEND_LIB) $(HELPER_LIB) -Wl,--end-group $(LDLIBS)
 
 $(BUILD_DIRS):
@@ -61,11 +61,11 @@ core/build/%.o: core/%.c | $(BUILD_DIRS)
 	mkdir -p $(dir $@)
 	$(CC) $(CPPFLAGS) $(FREESTANDING_CFLAGS) -MMD -MP -c $< -o $@
 
-front/build/%.o: front/%.c | $(BUILD_DIRS)
+frontend/build/%.o: frontend/%.c | $(BUILD_DIRS)
 	mkdir -p $(dir $@)
 	$(CC) $(CPPFLAGS) $(FREESTANDING_CFLAGS) -MMD -MP -c $< -o $@
 
-$(FRONT_LIB): $(FRONT_OBJS) | front/build
+$(FRONTEND_LIB): $(FRONTEND_OBJS) | frontend/build
 	rm -f $@
 	$(AR) $(ARFLAGS) $@ $^
 
