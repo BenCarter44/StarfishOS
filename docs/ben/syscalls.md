@@ -39,6 +39,7 @@ Backands:
   - Can't easily do scheduling (well... with setjmp and longjmp.)
   - No true ELF .... drivers are just functions.... I can put it on heap though!
     (and make the page executable. )
+  - Executable code can't go in the virtual memory?
 
 
 How can then page tables work?

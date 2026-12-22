@@ -1,7 +1,5 @@
 #include "linux_switch.h"
-#include "backend/context_switch.h"
-
-#include "core/errno.h"
+#include "linux_debugging.h"
 
 #include <errno.h>
 #include <signal.h>
@@ -10,6 +8,7 @@
 
 #define CPU_FPSTATE_MAGIC UINT32_C(0x46505853)
 #define CPU_FPSTATE_HEADER_OFFSET 464u
+#define LINUX_X86_PAGE_FAULT_VECTOR UINT64_C(14)
 
 #if defined(__x86_64__)
 typedef struct X86FPStateHeader {
@@ -27,8 +26,17 @@ _Static_assert(sizeof(X86FPStateHeader_t) == 48,
 static struct itimerval timer_settings;
 static int timer_is_configured;
 
-os_interrupt_handler_t os_interrupt_handler = NULL;
-cpu_state_t *current_cpu_state = NULL;
+static backend_interrupt_handler_t interrupt_handler;
+static cpu_state_t current_cpu_state_storage;
+static backend_cpu_context_t current_cpu_context = {
+    .storage = &current_cpu_state_storage,
+    .storage_size = sizeof(current_cpu_state_storage)
+};
+static cpu_state_t *current_cpu_state = &current_cpu_state_storage;
+
+static int setup_timer(unsigned int milliseconds);
+static int turn_on_timer(void);
+static int turn_off_timer(void);
 
 /* Avoid calling libc copy routines from the signal handler. */
 static void copy_bytes(void *destination, const void *source, size_t size)
@@ -108,7 +116,7 @@ static void timer_signal_handler(int signal_number, siginfo_t *signal_info,
     (void)signal_info;
 
     if(interrupted_context == NULL || current_cpu_state == NULL ||
-       os_interrupt_handler == NULL)
+       interrupt_handler == NULL)
     {
         return;
     }
@@ -119,17 +127,177 @@ static void timer_signal_handler(int signal_number, siginfo_t *signal_info,
         return;
     }
 
-    cpu_state_t *next_state = os_interrupt_handler(current_cpu_state);
-    if(next_state == NULL || next_state == current_cpu_state ||
+    backend_interrupt_event_t event = {
+        .abi_version = BACKEND_CONTRACT_ABI_VERSION,
+        .struct_size = sizeof(event),
+        .cpu_id = 0,
+        .kind = BACKEND_EVENT_INTERRUPT,
+        .flags = 0,
+        .code = SIGALRM,
+        .error_code = 0,
+        .fault_address = 0,
+        .interrupted_state = &current_cpu_context
+    };
+    backend_cpu_context_t *next_context = interrupt_handler(&event);
+    if(next_context == NULL || next_context->storage == NULL ||
+       next_context->storage_size < sizeof(cpu_state_t))
+    {
+        return;
+    }
+
+    cpu_state_t *next_state = next_context->storage;
+    if(next_state != current_cpu_state &&
        !restore_signal_environment(signal_environment, next_state))
     {
         return;
     }
 
+    current_cpu_context = *next_context;
     current_cpu_state = next_state;
 }
 
-int setup_timer(unsigned int milliseconds)
+static backend_status_t validate_context(const backend_cpu_context_t *context)
+{
+    if(context == NULL || context->storage == NULL ||
+       context->storage_size < sizeof(cpu_state_t) ||
+       (uintptr_t)context->storage % _Alignof(cpu_state_t) != 0)
+    {
+        return BACKEND_STATUS_INVALID_ARGUMENT;
+    }
+    return BACKEND_STATUS_OK;
+}
+
+backend_status_t backend_get_cpu_context_requirements(
+    backend_cpu_context_requirements_t *requirements_out)
+{
+    if(requirements_out == NULL ||
+       requirements_out->abi_version != BACKEND_CONTRACT_ABI_VERSION ||
+       requirements_out->struct_size < sizeof(*requirements_out))
+    {
+        return BACKEND_STATUS_INVALID_ARGUMENT;
+    }
+
+    requirements_out->storage_size = sizeof(cpu_state_t);
+    requirements_out->storage_alignment = _Alignof(cpu_state_t);
+    return BACKEND_STATUS_OK;
+}
+
+backend_status_t backend_save_cpu_context(backend_cpu_context_t *context_out)
+{
+    backend_status_t status = validate_context(context_out);
+    if(status != BACKEND_STATUS_OK)
+    {
+        return status;
+    }
+
+    if(capture_cpu_state(context_out->storage) < 0)
+    {
+        return BACKEND_STATUS_INVALID_ARGUMENT;
+    }
+    return BACKEND_STATUS_OK;
+}
+
+backend_status_t backend_restore_cpu_context(
+    const backend_cpu_context_t *context)
+{
+    backend_status_t status = validate_context(context);
+    if(status != BACKEND_STATUS_OK)
+    {
+        return status;
+    }
+
+    (void)resume_cpu_state(context->storage);
+    return BACKEND_STATUS_OK;
+}
+
+backend_status_t backend_set_interrupt_handler(
+    backend_interrupt_handler_t handler)
+{
+    if(handler == NULL)
+    {
+        interrupt_handler = NULL;
+        return turn_off_timer() == 0 ? BACKEND_STATUS_OK : -errno;
+    }
+
+    interrupt_handler = handler;
+    if(!timer_is_configured && setup_timer(10) != 0)
+    {
+        interrupt_handler = NULL;
+        return -errno;
+    }
+
+    if(turn_on_timer() != 0)
+    {
+        interrupt_handler = NULL;
+        return -errno;
+    }
+    return BACKEND_STATUS_OK;
+}
+
+backend_status_t linux_raise_page_fault(backend_virtual_address_t address)
+{
+    if(interrupt_handler == NULL)
+    {
+        return BACKEND_STATUS_NOT_SUPPORTED;
+    }
+    if(current_cpu_state == NULL)
+    {
+        return BACKEND_STATUS_IO_ERROR;
+    }
+    int capture_status = capture_cpu_state(current_cpu_state);
+    if(capture_status < 0)
+    {
+        return BACKEND_STATUS_IO_ERROR;
+    }
+    if(capture_status > 0)
+    {
+        /* Resuming this faulting context must continue after the handler. */
+        return BACKEND_STATUS_OK;
+    }
+
+    backend_interrupt_event_t event = {
+        .abi_version = BACKEND_CONTRACT_ABI_VERSION,
+        .struct_size = sizeof(event),
+        .cpu_id = 0,
+        .kind = BACKEND_EVENT_EXCEPTION,
+        .flags = BACKEND_EVENT_FLAG_HAS_FAULT_ADDRESS |
+            BACKEND_EVENT_FLAG_PAGE_FAULT,
+        .code = LINUX_X86_PAGE_FAULT_VECTOR,
+        .error_code = 0,
+        .fault_address = address,
+        .interrupted_state = &current_cpu_context
+    };
+
+    backend_cpu_context_t *next_context = interrupt_handler(&event);
+    if(next_context == NULL || next_context->storage == current_cpu_state)
+    {
+        return BACKEND_STATUS_OK;
+    }
+
+    backend_status_t status = validate_context(next_context);
+    if(status != BACKEND_STATUS_OK)
+    {
+        return status;
+    }
+
+    current_cpu_context = *next_context;
+    current_cpu_state = next_context->storage;
+    return resume_cpu_state(current_cpu_state) < 0
+        ? BACKEND_STATUS_INVALID_ARGUMENT
+        : BACKEND_STATUS_OK;
+}
+
+backend_status_t backend_get_num_cpus(uint32_t *cpu_count_out)
+{
+    if(cpu_count_out == NULL)
+    {
+        return BACKEND_STATUS_INVALID_ARGUMENT;
+    }
+    *cpu_count_out = 1;
+    return BACKEND_STATUS_OK;
+}
+
+static int setup_timer(unsigned int milliseconds)
 {
     if(milliseconds == 0)
     {
@@ -152,10 +320,10 @@ int setup_timer(unsigned int milliseconds)
     return 0;
 }
 
-int turn_on_timer(void)
+static int turn_on_timer(void)
 {
     if(!timer_is_configured || current_cpu_state == NULL ||
-       os_interrupt_handler == NULL)
+       interrupt_handler == NULL)
     {
         return -EINVAL;
     }
@@ -167,7 +335,7 @@ int turn_on_timer(void)
     return 0;
 }
 
-int turn_off_timer(void)
+static int turn_off_timer(void)
 {
     const struct itimerval disabled_timer = { 0 };
     if(setitimer(ITIMER_REAL, &disabled_timer, NULL) == -1)

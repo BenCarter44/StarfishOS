@@ -1,12 +1,14 @@
 #ifndef STARFISH_LINUX_CONTEXT_SWITCH_H
 #define STARFISH_LINUX_CONTEXT_SWITCH_H
 
-#include "backend/context_switch.h"
 #include "linux_switch_offsets.h"
+#include "backend/contract.h"
 
 #include <stddef.h>
 #include <stdint.h>
 #include <ucontext.h>
+
+typedef struct cpu_state cpu_state_t;
 
 #if defined(__x86_64__)
 #define CPU_FPSTATE_CAPACITY (64u * 1024u)
@@ -46,6 +48,13 @@ struct cpu_state {
     _Alignas(64) unsigned char fpstate[CPU_FPSTATE_CAPACITY];
 #endif
 };
+
+/* capture returns 0 initially, 1 when this saved state is resumed, or <0. */
+int capture_cpu_state(void *state);
+int resume_cpu_state(void *state);
+
+/* Dispatch a synchronous page-fault event to the registered core handler. */
+backend_status_t linux_raise_page_fault(backend_virtual_address_t address);
 
 _Static_assert(offsetof(cpu_state_t, r15) == CPU_STATE_R15_OFFSET,
     "cpu_state_t r15 offset differs from assembly layout");

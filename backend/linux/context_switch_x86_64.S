@@ -7,6 +7,7 @@
 .text
 
 .globl capture_cpu_state
+.hidden capture_cpu_state
 .type capture_cpu_state, @function
 capture_cpu_state:
     pushq %rax
@@ -65,7 +66,8 @@ capture_cpu_state:
 
 .Lcapture_done:
     movq CPU_STATE_RBX_OFFSET(%rdi), %rbx
-    xorl %eax, %eax
+    /* A fresh capture returns zero; resume_cpu_state returns one. */
+    movl $0, %eax
     ret
 
 .Lcapture_invalid:
@@ -75,6 +77,7 @@ capture_cpu_state:
 .size capture_cpu_state, .-capture_cpu_state
 
 .globl resume_cpu_state
+.hidden resume_cpu_state
 .type resume_cpu_state, @function
 resume_cpu_state:
     testq %rdi, %rdi

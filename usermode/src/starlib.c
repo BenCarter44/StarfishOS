@@ -1,6 +1,6 @@
 
 #include "starlib.h"
-#include "backend/debugging.h"
+#include "backend/contract.h"
 
 void call_system()
 {

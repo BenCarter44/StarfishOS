@@ -6,4 +6,6 @@
 #include <errno.h>
 #include <stdlib.h>
 
+int printk(const char *format, ...);
+
 #endif

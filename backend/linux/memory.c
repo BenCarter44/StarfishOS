@@ -1,8 +1,5 @@
 
 #include "linux_memory.h"
-#include "linux_debugging.h"
-#include "backend/debugging.h"
-#include "helpers/helpers.h"
 
 #include <stdint.h>
 
@@ -22,10 +19,7 @@ _Static_assert(PAGE_TABLE_ENTRY_COUNT * sizeof(PageTableEntry_t) ==
     PHYSICAL_MEMORY_FRAME_SIZE, "Each page table must fit in one page");
 _Static_assert(PAGE_TABLES_BASE % PHYSICAL_MEMORY_FRAME_SIZE == 0,
     "Page-table memory must be page aligned");
-_Static_assert(DRIVER_MAP < PHYSICAL_MEM_MAP &&
-    PHYSICAL_MEM_MAP < PAGE_TABLES_BASE &&
-    PHYSICAL_MEM_MAP < PAGE_TABLE_STACK_BASE &&
-    PAGE_TABLE_STACK_BASE < PAGE_TABLES_BASE &&
+_Static_assert(PAGE_TABLE_STACK_BASE < PAGE_TABLES_BASE &&
     PAGE_TABLES_BASE < PAGE_TABLES_LIMIT &&
     PHYS_PAGED_MEM <= PHYSICAL_MEMORY,
     "Physical-memory regions must be ordered and within the backing buffer");
@@ -34,10 +28,38 @@ _Static_assert(PAGE_TABLE_STORAGE_PAGE_COUNT > 0,
 _Static_assert(PAGE_TABLE_STACK_CAPACITY >= PAGE_TABLE_STORAGE_PAGE_COUNT - 1,
     "The page-table stack must hold every non-root table page");
 
-void *physical_memory;
+static void *physical_memory;
 
-static array_stack_t page_table_stack_descriptor;
-static array_stack_t *page_table_stack = &page_table_stack_descriptor;
+typedef struct LinuxPageTableStack {
+    PhysicalAddress_t *entries;
+    size_t count;
+    size_t capacity;
+} LinuxPageTableStack_t;
+
+static LinuxPageTableStack_t page_table_stack;
+static uint64_t mapping_generation;
+
+static int expunge_mapping(VirtualAddress_t virtual_page);
+
+static int page_table_stack_push(PhysicalAddress_t address)
+{
+    if(page_table_stack.count == page_table_stack.capacity)
+    {
+        return 0;
+    }
+    page_table_stack.entries[page_table_stack.count++] = address;
+    return 1;
+}
+
+static int page_table_stack_pop(PhysicalAddress_t *address_out)
+{
+    if(address_out == NULL || page_table_stack.count == 0)
+    {
+        return 0;
+    }
+    *address_out = page_table_stack.entries[--page_table_stack.count];
+    return 1;
+}
 
 static PageTableEntry_t *page_table_at(PhysicalAddress_t address)
 {
@@ -55,7 +77,7 @@ static PageTableEntry_t *page_table_at(PhysicalAddress_t address)
 static PhysicalAddress_t allocate_page_table(void)
 {
     PhysicalAddress_t address;
-    if(stack_pop(page_table_stack, &address))
+    if(page_table_stack_pop(&address))
     {
         memset((unsigned char *)physical_memory + address, 0,
             PHYSICAL_MEMORY_FRAME_SIZE);
@@ -75,13 +97,12 @@ static int release_page_table(PhysicalAddress_t address)
 
     memset((unsigned char *)physical_memory + address, 0,
         PHYSICAL_MEMORY_FRAME_SIZE);
-    if(!stack_push(page_table_stack, &address))
+    if(!page_table_stack_push(address))
     {
         return -ENOMEM;
     }
     return 0;
 }
-
 static int valid_virtual_address(VirtualAddress_t virt)
 {
     return (virt >> TOTAL_BITS_VIRT_MEM) == 0;
@@ -241,7 +262,7 @@ static int page_table_is_empty(PhysicalAddress_t address)
     return 1;
 }
 
-int create_memory(void)
+int linux_backend_initialize(void)
 {
     if(physical_memory != NULL)
     {
@@ -275,32 +296,16 @@ int create_memory(void)
     }
     physical_memory = memory_mapping;
 
-    // Keep the physical-memory descriptor in the reserved metadata area.
-    DiskDescriptor_t* dd = (DiskDescriptor_t *)
-        ((unsigned char *)physical_memory + MEM_INFO);
-
-    strcpy(dd->name, "PhysicalMemory");
-    dd->paged_start = PHYS_PAGED_MEM;
-    dd->priority = 0;
-    dd->frame_size = PHYSICAL_MEMORY_FRAME_SIZE;
-    dd->frames = PHYSICAL_MEMORY_FRAMES;
-    dd->loss = 0;
-
-    void *stack_storage = (unsigned char *)physical_memory + PAGE_TABLE_STACK_BASE;
-    if(!stack_init(&page_table_stack, stack_storage, sizeof(PhysicalAddress_t),
-        PAGE_TABLE_STACK_CAPACITY))
-    {
-        printk("Error creating physical memory: cannot initialize page-table stack.\n");
-        munmap(physical_memory, PHYSICAL_MEMORY);
-        physical_memory = NULL;
-        return -ENOMEM;
-    }
+    page_table_stack.entries = (PhysicalAddress_t *)
+        ((unsigned char *)physical_memory + PAGE_TABLE_STACK_BASE);
+    page_table_stack.count = 0;
+    page_table_stack.capacity = PAGE_TABLE_STACK_CAPACITY;
 
     /* Push high addresses first so the first pop returns the lowest free page. */
     for(PhysicalAddress_t address = PAGE_TABLES_LIMIT - PHYSICAL_MEMORY_FRAME_SIZE;
         address > PAGE_TABLES_BASE; address -= PHYSICAL_MEMORY_FRAME_SIZE)
     {
-        if(!stack_push(page_table_stack, &address))
+        if(!page_table_stack_push(address))
         {
             printk("Error creating physical memory: page-table stack is too small.\n");
             munmap(physical_memory, PHYSICAL_MEMORY);
@@ -312,10 +317,12 @@ int create_memory(void)
     memset((unsigned char *)physical_memory + PAGE_TABLES_BASE, 0,
         PHYSICAL_MEMORY_FRAME_SIZE);
 
-    for(VirtualAddress_t address = 0; address < PHYS_PAGED_MEM;
+    for(VirtualAddress_t address = 0; address < PHYSICAL_MEMORY;
         address += PHYSICAL_MEMORY_FRAME_SIZE)
     {
-        int status = fill_in_translation(address, address);
+        uint64_t generation;
+        int status = backend_set_v2p(address, address,
+            BACKEND_MAPPING_READ | BACKEND_MAPPING_WRITE, &generation);
         if(status < 0)
         {
             printk("Error paging in kernel memory at 0x%llx: %d\n",
@@ -329,202 +336,241 @@ int create_memory(void)
     return 0;
 }
 
-int create_disk(void **disk_memory_out)
+backend_status_t backend_set_v2p(backend_virtual_address_t virtual_page,
+    backend_physical_address_t physical_page, uint32_t mapping_flags,
+    uint64_t *generation_out)
 {
-    if(disk_memory_out == NULL)
+    const uint32_t allowed_flags = BACKEND_MAPPING_READ |
+        BACKEND_MAPPING_WRITE | BACKEND_MAPPING_EXECUTE;
+    if(generation_out == NULL ||
+       (virtual_page & (PHYSICAL_MEMORY_FRAME_SIZE - 1)) != 0 ||
+       !valid_virtual_address(virtual_page) ||
+       !valid_physical_page(physical_page) ||
+       (mapping_flags & ~allowed_flags) != 0)
     {
-        return -EINVAL;
+        return BACKEND_STATUS_INVALID_ARGUMENT;
     }
-    *disk_memory_out = NULL;
-
-    int disk_fd = open(DISK_IMAGE_PATH, O_RDWR | O_CREAT, 0600);
-    if(disk_fd == -1)
+    if(mapping_generation == UINT64_MAX)
     {
-        int error = errno;
-        printk("Error opening disk image %s: %d\n", DISK_IMAGE_PATH, error);
-        return -error;
-    }
-
-    struct stat disk_stat;
-    if(fstat(disk_fd, &disk_stat) == -1)
-    {
-        int error = errno;
-        close(disk_fd);
-        printk("Error checking disk image %s: %d\n", DISK_IMAGE_PATH, error);
-        return -error;
+        return BACKEND_STATUS_NO_SPACE;
     }
 
-    if(disk_stat.st_size < (off_t)DISK_MEMORY &&
-       ftruncate(disk_fd, (off_t)DISK_MEMORY) == -1)
-    {
-        int error = errno;
-        close(disk_fd);
-        printk("Error sizing disk image %s: %d\n", DISK_IMAGE_PATH, error);
-        return -error;
-    }
-
-    void* disk = mmap(NULL, DISK_MEMORY, PROT_READ | PROT_WRITE, MAP_SHARED, disk_fd, 0);
-    if(disk == MAP_FAILED)
-    {
-        int error = errno;
-        close(disk_fd);
-        printk("Error mapping disk image %s: %d\n", DISK_IMAGE_PATH, error);
-        return -error;
-    }
-
-    close(disk_fd);
-
-    DiskDescriptor_t* dd = (DiskDescriptor_t*)((unsigned char*)disk + MEM_INFO);
-    strcpy(dd->name, "DiskMemory");
-    dd->paged_start = DISK_PAGED_MEM;
-    dd->priority = 1;
-    dd->frame_size = DISK_MEMORY_BLOCK_SIZE;
-    dd->frames = DISK_MEMORY_BLOCK;
-    dd->loss = 0;
-
-    *disk_memory_out = disk;
-    return 0;
-}
-
-uint64_t total_virtual_memory(void)
-{
-    return VIRTUAL_MEMORY_SIZE;
-}
-
-uint64_t total_physical_memory(void)
-{
-    return PHYSICAL_MEMORY;
-}
-
-uint64_t get_page_size(void)
-{
-    return PHYSICAL_MEMORY_FRAME_SIZE;
-}
-
-uint64_t total_virtual_pages(void)
-{
-    return VIRTUAL_MEMORY_SIZE / PHYSICAL_MEMORY_FRAME_SIZE;
-}
-
-uint64_t total_physical_pages(void)
-{
-    return PHYSICAL_MEMORY / PHYSICAL_MEMORY_FRAME_SIZE;
-}
-
-
-int clear_tlb(void)
-{
-    /* The Linux backend has no hardware TLB to invalidate. */
-    return 0;
-}
-
-int free_page_table_count(uint64_t *count_out)
-{
-    if(count_out == NULL)
-    {
-        return -EINVAL;
-    }
-    if(physical_memory == NULL || page_table_stack->array == NULL)
-    {
-        return -ENOMEM;
-    }
-
-    *count_out = page_table_stack->count;
-    return 0;
-}
-
-int clear_tlb_entry(VirtualAddress_t virt)
-{
-    if(!valid_virtual_address(virt))
-    {
-        return -EINVAL;
-    }
-    /* The Linux backend has no hardware TLB to invalidate. */
-    return 0;
-}
-
-int fill_in_translation(VirtualAddress_t virt, PhysicalAddress_t phys)
-{
-    if(!valid_virtual_address(virt) || !valid_physical_page(phys))
-    {
-        return -EINVAL;
-    }
-
-    PageTableEntry_t *leaf = locate_leaf(virt, 1, NULL, NULL);
+    PageTableEntry_t *leaf = locate_leaf(virtual_page, 1, NULL, NULL);
     if(leaf == NULL)
     {
-        printk("Unable to create page-table translation for 0x%llx.\n",
-            (unsigned long long)virt);
-        return -ENOMEM;
+        return BACKEND_STATUS_OUT_OF_MEMORY;
     }
 
     if((*leaf & PAGE_TABLE_FLAG_VALID) != 0)
     {
-        PhysicalAddress_t previous_phys = entry_physical_address(*leaf);
-        if(previous_phys != phys &&
-           !protect_physical_page(previous_phys, 1, 1, 0))
+        PhysicalAddress_t previous_page = entry_physical_address(*leaf);
+        if(previous_page != physical_page &&
+           !protect_physical_page(previous_page, 1, 1, 0))
         {
-            int error = errno;
-            printk("Unable to restore previous page permissions: %d\n", error);
-            return -error;
+            return -errno;
         }
     }
 
-    if(!protect_physical_page(phys, 1, 1, 0))
+    if(!protect_physical_page(physical_page,
+        (mapping_flags & BACKEND_MAPPING_READ) != 0,
+        (mapping_flags & BACKEND_MAPPING_WRITE) != 0,
+        (mapping_flags & BACKEND_MAPPING_EXECUTE) != 0))
     {
-        int error = errno;
-        printk("Unable to set default page permissions: %d\n", error);
-        return -error;
+        return -errno;
     }
 
-    *leaf = encode_entry(phys, PAGE_TABLE_FLAG_VALID |
-        PAGE_TABLE_FLAG_READ | PAGE_TABLE_FLAG_WRITE);
-    return clear_tlb_entry(virt);
+    uint16_t entry_flags = PAGE_TABLE_FLAG_VALID;
+    if((mapping_flags & BACKEND_MAPPING_READ) != 0)
+    {
+        entry_flags |= PAGE_TABLE_FLAG_READ;
+    }
+    if((mapping_flags & BACKEND_MAPPING_WRITE) != 0)
+    {
+        entry_flags |= PAGE_TABLE_FLAG_WRITE;
+    }
+    if((mapping_flags & BACKEND_MAPPING_EXECUTE) != 0)
+    {
+        entry_flags |= PAGE_TABLE_FLAG_EXECUTE;
+    }
+    *leaf = encode_entry(physical_page, entry_flags);
+
+    *generation_out = ++mapping_generation;
+    return BACKEND_STATUS_OK;
 }
 
-int configure(VirtualAddress_t virt, int readable, int writable, int executable)
+backend_status_t backend_get_v2p(backend_virtual_address_t virtual_address,
+    backend_physical_address_t *physical_page_out)
 {
-    if(!valid_virtual_address(virt))
+    if(physical_page_out == NULL || !valid_virtual_address(virtual_address))
     {
-        return -EINVAL;
+        return BACKEND_STATUS_INVALID_ARGUMENT;
     }
 
-    PageTableEntry_t *leaf = locate_leaf(virt, 0, NULL, NULL);
+    PageTableEntry_t *leaf = locate_leaf(virtual_address, 0, NULL, NULL);
     if(leaf == NULL || (*leaf & PAGE_TABLE_FLAG_VALID) == 0)
     {
-        return -ENOENT;
+        return BACKEND_STATUS_NOT_FOUND;
     }
 
-    PhysicalAddress_t phys = entry_physical_address(*leaf);
-    if(!protect_physical_page(phys, readable != 0, writable != 0,
-        executable != 0))
-    {
-        int error = errno;
-        printk("Unable to configure page permissions: %d\n", error);
-        return -error;
-    }
-
-    uint16_t flags = (uint16_t)(*leaf & PAGE_TABLE_ENTRY_FLAGS_MASK);
-    flags &= (uint16_t)~(PAGE_TABLE_FLAG_READ | PAGE_TABLE_FLAG_WRITE |
-        PAGE_TABLE_FLAG_EXECUTE);
-    if(readable)
-    {
-        flags |= PAGE_TABLE_FLAG_READ;
-    }
-    if(writable)
-    {
-        flags |= PAGE_TABLE_FLAG_WRITE;
-    }
-    if(executable)
-    {
-        flags |= PAGE_TABLE_FLAG_EXECUTE;
-    }
-    flags |= PAGE_TABLE_FLAG_VALID;
-    *leaf = encode_entry(phys, flags);
-    return clear_tlb_entry(virt);
+    *physical_page_out = entry_physical_address(*leaf);
+    return BACKEND_STATUS_OK;
 }
 
-int expunge(VirtualAddress_t virt)
+backend_status_t backend_clear_v2p(backend_virtual_address_t virtual_page,
+    uint64_t *generation_out)
+{
+    if(generation_out == NULL || !valid_virtual_address(virtual_page) ||
+       (virtual_page & (PHYSICAL_MEMORY_FRAME_SIZE - 1)) != 0)
+    {
+        return BACKEND_STATUS_INVALID_ARGUMENT;
+    }
+    if(mapping_generation == UINT64_MAX)
+    {
+        return BACKEND_STATUS_NO_SPACE;
+    }
+
+    int status = expunge_mapping(virtual_page);
+    if(status < 0)
+    {
+        return status == -ENOENT ? BACKEND_STATUS_NOT_FOUND : status;
+    }
+
+    *generation_out = ++mapping_generation;
+    return BACKEND_STATUS_OK;
+}
+
+backend_status_t backend_get_tlb_pending_count(uint64_t generation,
+    uint32_t *pending_cpu_count_out)
+{
+    if(pending_cpu_count_out == NULL || generation > mapping_generation)
+    {
+        return BACKEND_STATUS_INVALID_ARGUMENT;
+    }
+
+    /* This hosted backend has no hardware TLB or remote CPUs. */
+    *pending_cpu_count_out = 0;
+    return BACKEND_STATUS_OK;
+}
+
+backend_status_t backend_get_memory_map(backend_memory_map_t *memory_map)
+{
+    if(memory_map == NULL ||
+       memory_map->abi_version != BACKEND_CONTRACT_ABI_VERSION ||
+       memory_map->struct_size < sizeof(*memory_map))
+    {
+        return BACKEND_STATUS_INVALID_ARGUMENT;
+    }
+
+    memory_map->page_size = PHYSICAL_MEMORY_FRAME_SIZE;
+    memory_map->physical_address_bits = 27;
+    memory_map->virtual_address_bits = TOTAL_BITS_VIRT_MEM;
+    memory_map->direct_map_base = 0;
+    memory_map->region_count = 2;
+    if(memory_map->region_capacity < 2)
+    {
+        return BACKEND_STATUS_NO_SPACE;
+    }
+    if(memory_map->regions == NULL)
+    {
+        return BACKEND_STATUS_INVALID_ARGUMENT;
+    }
+
+    memory_map->regions[0] = (backend_memory_region_t) {
+        .base = 0,
+        .length = PHYS_PAGED_MEM,
+        .type = BACKEND_MEMORY_REGION_RESERVED,
+        .flags = BACKEND_MEMORY_REGION_FLAG_DIRECT_MAPPED
+    };
+    memory_map->regions[1] = (backend_memory_region_t) {
+        .base = PHYS_PAGED_MEM,
+        .length = PHYSICAL_MEMORY - PHYS_PAGED_MEM,
+        .type = BACKEND_MEMORY_REGION_USABLE,
+        .flags = BACKEND_MEMORY_REGION_FLAG_DIRECT_MAPPED
+    };
+    return BACKEND_STATUS_OK;
+}
+
+static backend_status_t find_record_leaf(backend_virtual_address_t virtual_page,
+    PageTableEntry_t **leaf_out)
+{
+    if(!valid_virtual_address(virtual_page) ||
+       virtual_page % PHYSICAL_MEMORY_FRAME_SIZE != 0)
+    {
+        return BACKEND_STATUS_INVALID_ARGUMENT;
+    }
+
+    PageTableEntry_t *leaf = locate_leaf(virtual_page, 0, NULL, NULL);
+    if(leaf == NULL || (*leaf & PAGE_TABLE_FLAG_VALID) == 0)
+    {
+        return BACKEND_STATUS_NOT_FOUND;
+    }
+    *leaf_out = leaf;
+    return BACKEND_STATUS_OK;
+}
+
+static uint32_t record_flags_from_entry(PageTableEntry_t entry)
+{
+    uint32_t flags = 0;
+    if((entry & PAGE_TABLE_FLAG_DIRTY) != 0)
+    {
+        flags |= BACKEND_RECORD_FLAG_DIRTY;
+    }
+    if((entry & LINUX_PAGE_TABLE_FLAG_SWAP) != 0)
+    {
+        flags |= BACKEND_RECORD_FLAG_SWAP;
+    }
+    return flags;
+}
+
+static PageTableEntry_t record_flags_to_entry(uint32_t flags)
+{
+    PageTableEntry_t entry_flags = 0;
+    if((flags & BACKEND_RECORD_FLAG_DIRTY) != 0)
+    {
+        entry_flags |= PAGE_TABLE_FLAG_DIRTY;
+    }
+    if((flags & BACKEND_RECORD_FLAG_SWAP) != 0)
+    {
+        entry_flags |= LINUX_PAGE_TABLE_FLAG_SWAP;
+    }
+    return entry_flags;
+}
+
+backend_status_t backend_get_v2p_record_flags(backend_virtual_address_t virtual_page,
+    uint32_t *flags_out)
+{
+    if(flags_out == NULL)
+    {
+        return BACKEND_STATUS_INVALID_ARGUMENT;
+    }
+    PageTableEntry_t *leaf;
+    backend_status_t status = find_record_leaf(virtual_page, &leaf);
+    if(status == BACKEND_STATUS_OK)
+    {
+        *flags_out = record_flags_from_entry(*leaf);
+    }
+    return status;
+}
+
+backend_status_t backend_set_v2p_record_flags(backend_virtual_address_t virtual_page,
+    uint32_t mask, uint32_t values)
+{
+    if((mask & ~BACKEND_RECORD_FLAGS_ALL) != 0 || (values & ~mask) != 0)
+    {
+        return BACKEND_STATUS_INVALID_ARGUMENT;
+    }
+    PageTableEntry_t *leaf;
+    backend_status_t status = find_record_leaf(virtual_page, &leaf);
+    if(status == BACKEND_STATUS_OK)
+    {
+        PageTableEntry_t entry_mask = record_flags_to_entry(mask);
+        PageTableEntry_t entry_values = record_flags_to_entry(values);
+        *leaf = (*leaf & ~entry_mask) | entry_values;
+    }
+    return status;
+}
+
+static int expunge_mapping(VirtualAddress_t virt)
 {
     if(!valid_virtual_address(virt))
     {
@@ -547,11 +593,7 @@ int expunge(VirtualAddress_t virt)
         return -error;
     }
     *leaf = 0;
-    int status = clear_tlb_entry(virt);
-    if(status < 0)
-    {
-        return status;
-    }
+    int status = 0;
 
     /* Reclaim empty lower-level tables, retaining the root table. */
     for(int level = NUMBER_OF_PAGE_TABLES - 2; level >= 0; --level)
@@ -568,31 +610,5 @@ int expunge(VirtualAddress_t virt)
             return status;
         }
     }
-    return 0;
-}
-
-// This walk is normally performed by hardware.
-int walk(VirtualAddress_t virt, PhysicalAddress_t* phys)
-{
-    if(phys == NULL)
-    {
-        return -EINVAL;
-    }
-
-    *phys = 0;
-    if(!valid_virtual_address(virt))
-    {
-        return -EINVAL;
-    }
-
-    PageTableEntry_t *leaf = locate_leaf(virt, 0, NULL, NULL);
-    if(leaf == NULL || (*leaf & PAGE_TABLE_FLAG_VALID) == 0)
-    {
-        return -ENOENT;
-    }
-
-    PhysicalAddress_t translated = entry_physical_address(*leaf) +
-        (virt & (PHYSICAL_MEMORY_FRAME_SIZE - 1));
-    *phys = translated;
     return 0;
 }
