@@ -22,10 +22,11 @@ typedef int32_t backend_status_t;
 #define BACKEND_STATUS_NO_SPACE             ((backend_status_t)-28)
 #define BACKEND_STATUS_NOT_SUPPORTED        ((backend_status_t)-38)
 
-/* Initial availability to the core's allocator. The core assigns pages to devices. */
+/* Only USABLE regions may be assigned by the core's physical allocator. */
 typedef uint32_t backend_memory_region_type_t;
-#define BACKEND_MEMORY_REGION_USABLE   UINT32_C(1)
-#define BACKEND_MEMORY_REGION_RESERVED UINT32_C(2)
+#define BACKEND_MEMORY_REGION_USABLE           UINT32_C(1)
+#define BACKEND_MEMORY_REGION_RESERVED         UINT32_C(2)
+#define BACKEND_MEMORY_REGION_BACKEND_RESERVED UINT32_C(3)
 
 #define BACKEND_MEMORY_REGION_FLAG_DIRECT_MAPPED (UINT32_C(1) << 0)
 
@@ -148,6 +149,10 @@ backend_status_t backend_get_tlb_pending_count(uint64_t generation,
 
 /* Return physical-memory regions and memory/address-space capabilities. */
 backend_status_t backend_get_memory_map(backend_memory_map_t *memory_map);
+
+/* Return the number of implemented virtual-address bits. */
+backend_status_t backend_get_virtual_address_bits(
+    uint32_t *virtual_address_bits_out);
 
 /* Return the storage requirements for opaque CPU contexts. */
 backend_status_t backend_get_cpu_context_requirements(

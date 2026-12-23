@@ -4,15 +4,17 @@
 #include "backend/contract.h"
 
 typedef struct backend_memory_statistics {
-    /* Byte counts include whole reported regions. Page counts include only
-     * full pages entirely contained in usable or reserved regions. */
+    /* Byte counts include whole regions. Page counts include full pages
+     * entirely contained in usable, reserved, or backend-reserved regions. */
     uint64_t region_count;
     uint64_t total_bytes;
     uint64_t usable_bytes;
     uint64_t reserved_bytes;
+    uint64_t backend_reserved_bytes;
     uint64_t directly_mapped_bytes;
     uint64_t usable_pages;
     uint64_t reserved_pages;
+    uint64_t backend_reserved_pages;
 } backend_memory_statistics_t;
 
 /* Calculate aggregate memory figures from a backend memory-map package. */

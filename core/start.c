@@ -2,6 +2,7 @@
 #include "backend/vm_emulator.h"
 #include "core/start.h"
 #include "helpers/memory_helpers.h"
+#include "helpers/vmm_helpers.h"
 
 #define CORE_MEMORY_REGION_CAPACITY 128
 
@@ -89,6 +90,24 @@ int entrypoint(void)
     if(startup_status == BACKEND_STATUS_OK && mapping_status < 0)
     {
         startup_status = mapping_status;
+    }
+
+    vmm_virtual_memory_layout_t virtual_memory_layout;
+    backend_status_t layout_status =
+        setup_virtual_mem(&virtual_memory_layout);
+    if(layout_status == BACKEND_STATUS_OK)
+    {
+        layout_status =
+            vmm_debug_dump_virtual_layout(&virtual_memory_layout);
+    }
+    if(layout_status < 0)
+    {
+        printk("Unable to set up virtual memory layout (%d).\n",
+            layout_status);
+        if(startup_status == BACKEND_STATUS_OK)
+        {
+            startup_status = layout_status;
+        }
     }
 
     backend_status_t handler_status =

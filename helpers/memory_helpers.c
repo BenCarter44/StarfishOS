@@ -35,6 +35,8 @@ static const char *memory_region_type_name(backend_memory_region_type_t type)
             return "usable";
         case BACKEND_MEMORY_REGION_RESERVED:
             return "reserved";
+        case BACKEND_MEMORY_REGION_BACKEND_RESERVED:
+            return "backend-reserved";
         default:
             return NULL;
     }
@@ -99,8 +101,17 @@ backend_status_t backend_memory_calculate_statistics(
                 return BACKEND_STATUS_BAD_ADDRESS;
             }
         }
-        else if(!add_without_overflow(&statistics.reserved_bytes, region->length) ||
-                !add_without_overflow(&statistics.reserved_pages, pages))
+        else if(region->type == BACKEND_MEMORY_REGION_RESERVED)
+        {
+            if(!add_without_overflow(&statistics.reserved_bytes, region->length) ||
+               !add_without_overflow(&statistics.reserved_pages, pages))
+            {
+                return BACKEND_STATUS_BAD_ADDRESS;
+            }
+        }
+        else if(!add_without_overflow(&statistics.backend_reserved_bytes,
+                    region->length) ||
+                !add_without_overflow(&statistics.backend_reserved_pages, pages))
         {
             return BACKEND_STATUS_BAD_ADDRESS;
         }
@@ -164,6 +175,7 @@ backend_status_t backend_memory_debug_dump_statistics(
 
     if(printk("Memory statistics: %llu regions, %llu bytes total, "
         "%llu usable bytes (%llu pages), %llu reserved bytes (%llu pages), "
+        "%llu backend-reserved bytes (%llu pages), "
         "%llu directly mapped bytes\n",
         (unsigned long long)statistics->region_count,
         (unsigned long long)statistics->total_bytes,
@@ -171,6 +183,8 @@ backend_status_t backend_memory_debug_dump_statistics(
         (unsigned long long)statistics->usable_pages,
         (unsigned long long)statistics->reserved_bytes,
         (unsigned long long)statistics->reserved_pages,
+        (unsigned long long)statistics->backend_reserved_bytes,
+        (unsigned long long)statistics->backend_reserved_pages,
         (unsigned long long)statistics->directly_mapped_bytes) < 0)
     {
         return BACKEND_STATUS_IO_ERROR;

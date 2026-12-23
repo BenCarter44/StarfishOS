@@ -465,8 +465,8 @@ backend_status_t backend_get_memory_map(backend_memory_map_t *memory_map)
     memory_map->physical_address_bits = 27;
     memory_map->virtual_address_bits = TOTAL_BITS_VIRT_MEM;
     memory_map->direct_map_base = 0;
-    memory_map->region_count = 2;
-    if(memory_map->region_capacity < 2)
+    memory_map->region_count = 3;
+    if(memory_map->region_capacity < 3)
     {
         return BACKEND_STATUS_NO_SPACE;
     }
@@ -477,16 +477,34 @@ backend_status_t backend_get_memory_map(backend_memory_map_t *memory_map)
 
     memory_map->regions[0] = (backend_memory_region_t) {
         .base = 0,
-        .length = PHYS_PAGED_MEM,
+        .length = PAGE_TABLE_STACK_BASE,
         .type = BACKEND_MEMORY_REGION_RESERVED,
         .flags = BACKEND_MEMORY_REGION_FLAG_DIRECT_MAPPED
     };
     memory_map->regions[1] = (backend_memory_region_t) {
+        .base = PAGE_TABLE_STACK_BASE,
+        .length = PHYS_PAGED_MEM - PAGE_TABLE_STACK_BASE,
+        .type = BACKEND_MEMORY_REGION_BACKEND_RESERVED,
+        .flags = BACKEND_MEMORY_REGION_FLAG_DIRECT_MAPPED
+    };
+    memory_map->regions[2] = (backend_memory_region_t) {
         .base = PHYS_PAGED_MEM,
         .length = PHYSICAL_MEMORY - PHYS_PAGED_MEM,
         .type = BACKEND_MEMORY_REGION_USABLE,
         .flags = BACKEND_MEMORY_REGION_FLAG_DIRECT_MAPPED
     };
+    return BACKEND_STATUS_OK;
+}
+
+backend_status_t backend_get_virtual_address_bits(
+    uint32_t *virtual_address_bits_out)
+{
+    if(virtual_address_bits_out == NULL)
+    {
+        return BACKEND_STATUS_INVALID_ARGUMENT;
+    }
+
+    *virtual_address_bits_out = TOTAL_BITS_VIRT_MEM;
     return BACKEND_STATUS_OK;
 }
 
